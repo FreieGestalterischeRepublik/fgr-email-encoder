@@ -26,12 +26,12 @@ jQuery( function ( $ ) {
     $( 'a[data-enc-email]' ).each( function () {
         var title = this.getAttribute( 'title' );
         var email = fetchEmail( this );
-        if ( title && email ) this.setAttribute( 'title', title.replace( '{{email}}', email ) );
+        if ( title && email ) this.setAttribute( 'title', title.replace( '{{email}}', email.split( '?' )[0] ) );
     } );
 
     // Input-Felder: value-Attribut setzen
     $( 'input[data-enc-email]' ).each( function () {
         var email = fetchEmail( this );
-        if ( email ) this.setAttribute( 'value', email );
+        if ( email ) this.setAttribute( 'value', email.split( '?' )[0] );
     } );
 } );

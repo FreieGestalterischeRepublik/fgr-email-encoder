@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  FGR Email Encoder
  * Description:  Ein Plugin der Freien Gestalterischen Republik. Schützt E-Mail-Adressen auf deiner Website automatisch vor Spam-Bots. Unterstützt mehrere Verschlüsselungsmethoden, Shortcodes und ist vollständig über das WordPress-Backend konfigurierbar.
- * Version:      1.1.7
+ * Version:      1.1.8
  * Author:       Freie Gestalterische Republik
  * Author URI:   https://fgr.design
  * License:      GPL-2.0-or-later
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FGR_EE_VERSION', '1.1.5' );
+define( 'FGR_EE_VERSION', '1.1.8' );
 define( 'FGR_EE_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'FGR_EE_URL',     plugin_dir_url( __FILE__ ) );
 
@@ -517,11 +517,25 @@ function fgr_ee_filter_content( string $content, string $method = '', string $fa
         '/<a\s([^>]*href=["\']mailto:([^"\'>\s]+)["\'][^>]*)>(.*?)<\/a\s*>/is',
         function ( array $m ) use ( $method, $fallback ): string {
             $attrs_str  = $m[1];
-            $email      = sanitize_email( $m[2] );
             $inner_html = $m[3];
             $display    = wp_strip_all_tags( $inner_html );
 
-            if ( ! $email ) return $m[0];
+            // Themes kodieren Adressen oft schon selbst als HTML-Zeichen (antispambot(): &#118;or&#115;…&#064;…).
+            // Erst dekodieren, sonst fehlt das „@“ und die Adresse wird nicht erkannt. Angehängte Parameter
+            // wie ?subject=… abtrennen und später wieder anhängen (sanitize_email() würde sie in die Domain ziehen).
+            $href          = html_entity_decode( $m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+            [ $addr, $query ] = array_pad( explode( '?', $href, 2 ), 2, '' );
+            $email         = sanitize_email( rawurldecode( $addr ) );
+            $query         = preg_replace( '/[^A-Za-z0-9%&=+._~\-]/', '', $query );
+
+            // Anzeigetext ebenfalls dekodieren – aber nur, wenn danach keine HTML-Sonderzeichen entstehen
+            // (sonst könnte „&lt;img …&gt;“ zu echtem HTML werden).
+            $decoded = html_entity_decode( $display, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+            if ( $decoded !== $display && ! preg_match( '/[<>&"\']/', $decoded ) ) {
+                $display = $decoded;
+            }
+
+            if ( ! $email || ! is_email( $email ) ) return $m[0];
             // Kein sichtbarer Text (z.B. Icon-only-Link wie Elementor Icon Box)
             if ( trim( $display ) === '' ) return $m[0];
 
@@ -544,18 +558,19 @@ function fgr_ee_filter_content( string $content, string $method = '', string $fa
             // → Anzeigetext ebenfalls verschlüsseln.
             $inner_is_html = strpos( $inner_html, '<' ) !== false;
 
-            $enc_email = str_replace( '@', '[at]', str_rot13( $email ) );
+            $suffix    = '' !== $query ? '?' . $query : '';
+            $enc_email = str_replace( '@', '[at]', str_rot13( $email . $suffix ) );
             $txt       = fgr_ee_at_display( $display ?: $email );
 
             switch ( $method ) {
                 case 'without_javascript':
                     $body = $inner_is_html ? $inner_html : fgr_ee_encode_css( $txt );
-                    return '<a href="mailto:' . antispambot( $email ) . '" class="' . esc_attr( $merged_class ) . '"' . $extra . '>'
+                    return '<a href="mailto:' . antispambot( $email ) . esc_attr( $suffix ) . '" class="' . esc_attr( $merged_class ) . '"' . $extra . '>'
                          . $body . '</a>' . fgr_ee_check_icon();
 
                 case 'char_encode':
                     $body = $inner_is_html ? $inner_html : antispambot( $txt );
-                    return '<a href="mailto:' . antispambot( $email ) . '" class="' . esc_attr( $merged_class ) . '"' . $extra . '>'
+                    return '<a href="mailto:' . antispambot( $email ) . esc_attr( $suffix ) . '" class="' . esc_attr( $merged_class ) . '"' . $extra . '>'
                          . $body . '</a>' . fgr_ee_check_icon();
 
                 case 'strong_method':
