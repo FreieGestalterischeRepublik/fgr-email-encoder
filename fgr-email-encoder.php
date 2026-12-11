@@ -2,7 +2,7 @@
 /**
  * Plugin Name:  FGR Email Encoder
  * Description:  Ein Plugin der Freien Gestalterischen Republik. Schützt E-Mail-Adressen auf deiner Website automatisch vor Spam-Bots. Unterstützt mehrere Verschlüsselungsmethoden, Shortcodes und ist vollständig über das WordPress-Backend konfigurierbar.
- * Version:      1.1.8
+ * Version:      1.1.9
  * Author:       Freie Gestalterische Republik
  * Author URI:   https://fgr.design
  * License:      GPL-2.0-or-later
@@ -13,7 +13,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FGR_EE_VERSION', '1.1.8' );
+define( 'FGR_EE_VERSION', '1.1.9' );
 define( 'FGR_EE_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'FGR_EE_URL',     plugin_dir_url( __FILE__ ) );
 
@@ -593,6 +593,8 @@ function fgr_ee_filter_content( string $content, string $method = '', string $fa
             return preg_replace_callback(
                 '/([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})(?!\.(?:jpg|jpeg|png|gif|svg|webp|bmp|tiff|avif))/i',
                 function ( array $em ) use ( $method, $fallback ): string {
+                    // Retina-Dateinamen wie "bild@2x.jpg" sind keine E-Mail-Adressen.
+                    if ( preg_match( '/\.(?:jpe?g|png|gif|svg|webp|bmp|tiff?|avif)$/i', $em[1] ) ) return $em[0];
                     return fgr_ee_protect_plain( $em[1], $method, $fallback );
                 },
                 $m[1]
@@ -623,8 +625,14 @@ add_action( 'plugins_loaded', function () {
         add_action( 'init', function () use ( $method, $fallback ) {
             if ( defined( 'WP_CLI' ) || defined( 'DOING_CRON' ) || wp_doing_ajax() || is_admin() ) return;
             // REST-API-Antworten sind i.d.R. JSON, kein HTML — der Regex-Filter würde sie sonst korrumpieren.
+            // REST_REQUEST wird erst bei parse_request gesetzt (nach init) — deshalb zusätzlich
+            // im Buffer-Callback prüfen, ebenso den Content-Type (JSON, RSS/XML etc. nie anfassen).
             if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) return;
             ob_start( function ( string $content ) use ( $method, $fallback ): string {
+                if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) return $content;
+                foreach ( headers_list() as $header ) {
+                    if ( 0 === stripos( $header, 'content-type:' ) && false === stripos( $header, 'text/html' ) ) return $content;
+                }
                 return fgr_ee_filter_content( $content, $method, $fallback );
             } );
         }, 1000 );
